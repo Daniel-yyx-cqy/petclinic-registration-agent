@@ -45,3 +45,11 @@ out/
 ### CSS ###
 _site/
 **/.DS_Store
+
+### Local model runtime and configuration ###
+.env
+.env.*
+!.env.example
+.ollama/
+.demo-runtime/
+*.log

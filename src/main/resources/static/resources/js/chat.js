@@ -5,11 +5,8 @@ function appendMessage(message, type) {
     const messageElement = document.createElement('div');
     messageElement.classList.add('chat-bubble', type);
 
-    // Convert Markdown to HTML
-    // May interpret bullet syntax like
-    // 1. **Betty Davis**
-    const htmlContent = marked.parse(message);
-    messageElement.innerHTML = htmlContent;
+    messageElement.textContent = message;
+    messageElement.style.whiteSpace = 'pre-wrap';
 
     chatMessages.appendChild(messageElement);
 
@@ -30,32 +27,65 @@ function toggleChatbox() {
     }
 }
 
-function sendMessage() {
-    const query = document.getElementById('chatbox-input').value;
-
-    // Only send if there's a message
+async function sendMessage() {
+    const input = document.getElementById('chatbox-input');
+    const query = input.value;
     if (!query.trim()) return;
-
-    // Clear the input field after sending the message
-    document.getElementById('chatbox-input').value = '';
-
-    // Display user message in the chatbox
+    input.value = '';
     appendMessage(query, 'user');
 
-    // Send the message to the backend
-    fetch('/chat', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(query),
-    })
-        .then(response => response.text())
-        .then(responseText => {
-            // Display the response from the server in the chatbox
-            appendMessage(responseText, 'bot');
-        })
-        .catch(error => console.error('Error:', error));
+    try {
+        const response = await fetch('/chat', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(query),
+        });
+        if (!response.ok) throw new Error('Chat request failed');
+        appendMessage(await response.text(), 'bot');
+        const draftId = response.headers.get('X-Pet-Registration-Draft');
+        if (draftId) await showRegistrationDraft(draftId);
+    } catch (error) {
+        appendMessage(error.message, 'bot');
+    }
+}
+
+async function showRegistrationDraft(draftId) {
+    const url = '/chat/pet-registrations/' + encodeURIComponent(draftId);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('The registration draft is unavailable');
+    const draft = await response.json();
+    const chatMessages = document.getElementById('chatbox-messages');
+    const preview = document.createElement('div');
+    preview.classList.add('chat-bubble', 'bot');
+    preview.append(document.createTextNode(
+        `Register ${draft.petName} (${draft.typeName}), born ${draft.birthDate}, to ${draft.ownerName} (#${draft.ownerId})? `
+    ));
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Confirm registration';
+    button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+            const confirmation = await fetch(url + '/confirm', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: '{}',
+            });
+            if (confirmation.status === 409 || confirmation.status === 410 || confirmation.status === 404) {
+                button.replaceWith(document.createTextNode('Draft unavailable. Start a new registration.'));
+                return;
+            }
+            if (!confirmation.ok) throw new Error('Confirmation failed. You can retry.');
+            const result = await confirmation.json();
+            button.replaceWith(document.createTextNode(`Registered pet #${result.petId}.`));
+        } catch (error) {
+            appendMessage(error.message || 'Confirmation failed. You can retry.', 'bot');
+            button.disabled = false;
+        }
+    });
+    preview.append(button);
+    chatMessages.append(preview);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
 function handleKeyPress(event) {
@@ -65,17 +95,18 @@ function handleKeyPress(event) {
     }
 }
 
-// Save chat messages to sessionStorage
+// Store text only. Draft buttons belong to the current page.
 function saveChatMessages() {
-    const messages = document.getElementById('chatbox-messages').innerHTML;
-    sessionStorage.setItem('chatMessages', messages);
+    const messages = document.querySelectorAll('#chatbox-messages .chat-bubble');
+    const history = Array.from(messages)
+        .filter(message => !message.querySelector('button'))
+        .map(message => [message.textContent, message.classList.contains('user') ? 'user' : 'bot']);
+    sessionStorage.setItem('petclinicChatHistoryV2', JSON.stringify(history));
 }
 
-// Load chat messages from sessionStorage
 function loadChatMessages() {
-    const messages = sessionStorage.getItem('chatMessages');
-    if (messages) {
-        document.getElementById('chatbox-messages').innerHTML = messages;
-        document.getElementById('chatbox-messages').scrollTop = document.getElementById('chatbox-messages').scrollHeight;
+    const history = JSON.parse(sessionStorage.getItem('petclinicChatHistoryV2') || '[]');
+    for (const [message, type] of history) {
+        appendMessage(message, type);
     }
 }

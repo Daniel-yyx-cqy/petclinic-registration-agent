@@ -21,7 +21,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.samples.petclinic.owner.Owner;
-import org.springframework.samples.petclinic.owner.Pet;
 import org.springframework.samples.petclinic.vet.Vet;
 import org.springframework.stereotype.Component;
 
@@ -31,7 +30,7 @@ import java.util.List;
  * This class defines the tools (also known as function) that the LLM provider will invoke
  * when it requires more Information on a given topic. The currently available tools
  * enable the LLM to get the list of owners and their pets, get information about the
- * veterinarians, and add a pet to an owner.
+ * veterinarians.
  *
  * @author Oded Shopen
  * @author Antoine Rey
@@ -61,27 +60,6 @@ class PetclinicTools {
 			LOGGER.error("Listing Veterinarians failed", e);
 			return List.of();
 		}
-	}
-
-	@Tool(description = ("""
-			Add a pet with the specified petTypeId, to an owner identified by the ownerId. \
-			The allowed Pet types IDs are only: \
-			1 - cat \
-			2 - dog \
-			3 - lizard \
-			4 - snake \
-			5 - bird \
-			6 - hamster"""))
-	public Owner addPetToOwner(Pet pet, Integer ownerId) {
-		return petclinicAiProvider.addPetToOwner(ownerId, pet);
-	}
-
-	@Tool(description = ("""
-			Add a new pet owner to the pet clinic. \
-			The Owner must include a first name and a last name as two separate words, \
-			plus an address and a 10-digit phone number"""))
-	public Owner addOwnerToPetclinic(Owner owner) {
-		return petclinicAiProvider.addOwnerToPetclinic(owner);
 	}
 
 }

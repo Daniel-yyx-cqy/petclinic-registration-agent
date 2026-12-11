@@ -1,3 +1,4 @@
+DROP TABLE pet_registration_drafts IF EXISTS;
 DROP TABLE vet_specialties IF EXISTS;
 DROP TABLE vets IF EXISTS;
 DROP TABLE specialties IF EXISTS;
@@ -62,3 +63,16 @@ CREATE TABLE visits (
 );
 ALTER TABLE visits ADD CONSTRAINT fk_visits_pets FOREIGN KEY (pet_id) REFERENCES pets (id);
 CREATE INDEX visits_pet_id ON visits (pet_id);
+
+CREATE TABLE pet_registration_drafts (
+  id VARCHAR(36) PRIMARY KEY,
+  session_id VARCHAR(128) NOT NULL,
+  owner_id INTEGER NOT NULL,
+  owner_name VARCHAR(120) NOT NULL,
+  pet_name VARCHAR(30) NOT NULL,
+  type_id INTEGER NOT NULL,
+  type_name VARCHAR(80) NOT NULL,
+  birth_date DATE NOT NULL,
+  expires_at_ms BIGINT NOT NULL,
+  pet_id INTEGER
+);

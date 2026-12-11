@@ -16,7 +16,16 @@
 
 package org.springframework.samples.petclinic.genai;
 
+import java.util.UUID;
+
+import jakarta.servlet.http.HttpSession;
+
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,14 +44,39 @@ public class PetclinicChatClient {
 	// checkout the interfaces in the core spring ai package.
 	private final ChatClient chatClient;
 
-	public PetclinicChatClient(ChatClient chatClient) {
+	private final PetRegistrationService registrations;
+
+	public PetclinicChatClient(ChatClient chatClient, PetRegistrationService registrations) {
 		this.chatClient = chatClient;
+		this.registrations = registrations;
 	}
 
 	@PostMapping("/chat")
-	public String exchange(@RequestBody String query) {
-		// All chatbot messages go through this endpoint and are passed to the LLM
-		return this.chatClient.prompt().user(u -> u.text(query)).call().content();
+	public ResponseEntity<String> exchange(@RequestBody String query, HttpSession session) {
+		PetRegistrationTool tool = new PetRegistrationTool(this.registrations, session.getId());
+		String answer = this.chatClient.prompt()
+			.user(user -> user.text(query))
+			.advisors(advisors -> advisors.param(ChatMemory.CONVERSATION_ID, session.getId()))
+			.tools(tool)
+			.call()
+			.content();
+		var draft = tool.draft();
+		if (draft != null) {
+			return ResponseEntity.ok()
+				.header("X-Pet-Registration-Draft", draft.id().toString())
+				.body("Review the details below and click Confirm registration to save.");
+		}
+		return ResponseEntity.ok(answer);
+	}
+
+	@PostMapping(path = "/chat/pet-registrations/{id}/confirm", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public PetRegistrationService.Confirmation confirmPetRegistration(@PathVariable UUID id, HttpSession session) {
+		return this.registrations.confirm(id, session.getId());
+	}
+
+	@GetMapping("/chat/pet-registrations/{id}")
+	public PetRegistrationService.Preview getPetRegistration(@PathVariable UUID id, HttpSession session) {
+		return this.registrations.getPreview(id, session.getId());
 	}
 
 }

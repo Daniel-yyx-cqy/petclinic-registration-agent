@@ -53,3 +53,16 @@ CREATE TABLE IF NOT EXISTS visits (
   description VARCHAR(255),
   FOREIGN KEY (pet_id) REFERENCES pets(id)
 ) engine=InnoDB;
+
+CREATE TABLE IF NOT EXISTS pet_registration_drafts (
+  id VARCHAR(36) PRIMARY KEY,
+  session_id VARCHAR(128) NOT NULL,
+  owner_id INTEGER NOT NULL,
+  owner_name VARCHAR(120) NOT NULL,
+  pet_name VARCHAR(30) NOT NULL,
+  type_id INTEGER NOT NULL,
+  type_name VARCHAR(80) NOT NULL,
+  birth_date DATE NOT NULL,
+  expires_at_ms BIGINT NOT NULL,
+  pet_id INTEGER
+);
