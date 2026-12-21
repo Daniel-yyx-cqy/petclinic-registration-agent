@@ -32,7 +32,8 @@ class ChatConfiguration {
 	private Resource systemResource;
 
 	@Bean
-	ChatClient chatClient(ChatClient.Builder chatClientBuilder, ChatMemory chatMemory, PetclinicTools petclinicTools) {
+	ChatClient chatClient(ChatClient.Builder chatClientBuilder, ChatMemory chatMemory, PetclinicTools petclinicTools,
+			RegistrationRules registrationRules) {
 		// @formatter:off
 		return chatClientBuilder
 			.defaultAdvisors(
@@ -41,7 +42,7 @@ class ChatConfiguration {
 				new SimpleLoggerAdvisor()
 			)
 			.defaultSystem(systemResource)
-			.defaultTools(petclinicTools)
+			.defaultTools(petclinicTools, registrationRules)
 			.build();
 		// @formatter:on
 	}

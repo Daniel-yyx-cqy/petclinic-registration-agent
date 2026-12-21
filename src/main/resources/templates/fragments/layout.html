@@ -82,16 +82,33 @@
     </div>
   </div>
   <div class="chatbox" id="chatbox">
-    <div class="chatbox-header" onclick="toggleChatbox()">
+    <button type="button" class="chatbox-header" aria-controls="chatbox-content" aria-expanded="true"
+            onclick="toggleChatbox(this)">
       Chat with Us!
-    </div>
+    </button>
     <div class="chatbox-content" id="chatbox-content">
-      <div class="chatbox-messages" id="chatbox-messages">
-        <!-- Chat messages will be dynamically inserted here -->
+      <div class="chatbox-modes" role="group" aria-label="Chat mode">
+        <button type="button" aria-pressed="true" aria-controls="assistant-panel"
+                onclick="selectChatMode(this)" th:text="#{rules.assistant}">Assistant</button>
+        <button type="button" aria-pressed="false" aria-controls="rules-panel"
+                onclick="selectChatMode(this)" th:text="#{rules.mode}">登记规则 / Rules</button>
       </div>
-      <div class="chatbox-footer">
-        <input type="text" id="chatbox-input" placeholder="Type a message..." onkeydown="handleKeyPress(event)" />
-        <button onclick="sendMessage()" th:text="#{sendMessage}">Send</button>
+      <div class="chatbox-panel" id="assistant-panel">
+        <div class="chatbox-messages" id="chatbox-messages"></div>
+        <div class="chatbox-footer">
+          <input type="text" id="chatbox-input" aria-label="Message" placeholder="Type a message..." onkeydown="handleKeyPress(event)" />
+          <button type="button" onclick="sendMessage()" th:text="#{sendMessage}">Send</button>
+        </div>
+      </div>
+      <div class="chatbox-panel" id="rules-panel" lang="zh-CN" hidden>
+        <div class="rules-notice" th:text="#{rules.notice}">只读查询，不会创建草稿或修改档案。</div>
+        <div class="chatbox-messages" id="rules-messages" role="log" aria-label="登记规则问答">
+          <button type="button" class="rules-example" onclick="fillRuleExample(this)" th:text="#{rules.example}">草稿过期了怎么办？</button>
+        </div>
+        <form class="chatbox-footer" onsubmit="event.preventDefault(); askRegistrationRule(this)">
+          <input type="text" name="question" aria-label="查询登记规则" placeholder="输入登记问题…" maxlength="300" required />
+          <button type="submit" th:text="#{rules.search}">查询</button>
+        </form>
       </div>
     </div>
   </div>

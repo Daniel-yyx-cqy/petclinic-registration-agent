@@ -1,6 +1,15 @@
-# Spring AI PetClinic · 宠物登记助手
+# PetClinic 宠物登记与规则问答 Agent
 
-在诊所网页中用自然语言登记宠物。Spring AI 将工具定义交给本地 Ollama 模型，模型提取登记字段，Java 校验后保存一张草稿。工作人员核对网页上的姓名、主人、类型和出生日期，点击确认后系统才创建宠物记录。
+用自然语言起草登记单，人工核对后建档。查询登记规则时，模型从候选条款里选编号，Java 服务核对编号并展示原文。登记与问答使用不同的工具权限。
+
+[本地演示](#本地演示) · [检索评测与失败样例](docs/registration-evaluation.md) · [MCP 工具](tools/registration-mcp/README.md) · [测试](#测试)
+
+| 入口 | 处理流程 | 验证结果 |
+| --- | --- | --- |
+| Assistant | Spring AI 工具起草 → 前台核对 → 事务确认 | H2 并发测试中，两个线程确认同一份草稿，返回相同编号且只新增一条记录。 |
+| 登记规则 / Rules | BM25 与向量检索 → RRF 融合 → 模型选条 → 后端回填 | 12 道留出正例的 Hit@3 从 7/12 提升到 9/12，Hit@1 从 6/12 降至 5/12。 |
+
+检索命中只说明正确条款进入候选集。模型选条功能复测中，12 道正例有 6 道选对、3 道选错、3 道仅展示候选。规则面板与外部 MCP 使用同一个只读接口，不访问登记工具和聊天记录。
 
 ## 本地演示
 
@@ -8,6 +17,7 @@
 
 ```bash
 ollama pull qwen3:1.7b
+ollama pull qwen3-embedding:0.6b
 ./mvnw -P ollama spring-boot:run \
   -Dspring-boot.run.arguments="--server.address=127.0.0.1 --spring.docker.compose.enabled=false --spring.ai.ollama.chat.options.model=qwen3:1.7b --spring.ai.ollama.chat.options.temperature=0 --spring.ai.ollama.chat.options.num-predict=1024"
 ```
@@ -21,6 +31,21 @@ Please register a dog named AtlasDemo for owner ID 2. The dog was born on 2020-0
 ```
 
 同一主人再次演示时请更换宠物名。首次请求需要加载模型。重启应用会重置 H2 示例数据。
+
+## 规则问答与引用
+
+切换到 **登记规则 / Rules**，提问“草稿过期了怎么办？”，核对 R02 原文。再问“前台几点下班？”，确认知识库里没有营业时间。这里的资料来自演示系统的字段和事务约束，不能用于诊疗。
+
+```bash
+curl -fsS http://127.0.0.1:8080/chat/registration-rules \
+  -H 'Content-Type: text/plain;charset=UTF-8' --data-binary '草稿过期了怎么办？'
+```
+
+1. [登记手册](src/main/resources/registration-rules.tsv) 将 12 个业务场景拆成独立条款。编号、标题和正文由服务端控制。更新手册后须重启应用以重建索引。
+2. [检索器](src/main/java/org/springframework/samples/petclinic/genai/RegistrationRetriever.java) 对中文二元组、英文单词和数字打 BM25 分，同时用 Qwen3 Embedding 计算向量余弦相似度。两路各保留至多 5 个候选，按 RRF 融合后取前 3。模型异常时退回关键词检索，60 秒后可重试。语料向量仅在内存缓存，与上游兽医向量文件分开。
+3. [问答服务](src/main/java/org/springframework/samples/petclinic/genai/RegistrationRules.java) 将问题和候选条款交给不带工具和历史的 ChatModel。模型应返回 `{"sources":[]}` 或单个候选编号，例如 `{"sources":["R02"]}`。服务端校验 JSON 结构与候选编号，按编号回填完整规则。即便原文正确，也可能选错规则，请核对它是否回答了问题。
+4. `mode` 为 `hybrid` 或 `lexical`。当 `status=answered` 时，界面展示校验后的规则正文。无候选或模型选空时返回 `abstained`。模型异常、输出多余字段、引用多条规则或编号无效时，`evidence` 只提供候选材料，不能视为已回答。
+5. 普通助手可以根据问题调用 `lookupRegistrationRules`，也可以调用 `draftPetRegistration`。规则面板和外部 MCP 只连到只读接口。MCP 不传浏览器会话。确认接口从未注册成模型工具。
 
 ## 登记流程
 
@@ -39,8 +64,17 @@ Please register a dog named AtlasDemo for owner ID 2. The dog was born on 2020-0
 使用 H2 运行登记流程专项测试。测试通过 Spring AI 工具回调创建草稿，覆盖并发确认、跨会话访问和草稿过期。
 
 ```bash
-./mvnw -P ollama -Dtest=PetRegistrationTests test
+./mvnw -P ollama -Dtest=PetRegistrationTests,RegistrationRetrieverTests,RegistrationRulesTests test
 ```
+
+以下命令只需本地 Ollama 中已安装向量模型。评测包括开发集 30 题和留出集 18 题。若端口不同，追加 `-Dspring.ai.ollama.base-url=http://127.0.0.1:11435` 并替换端口。向量模型不可用时评测会明确失败，避免把回退结果计为混合检索。
+
+```bash
+./mvnw -P ollama -Dtest=RegistrationRetrievalEval test
+./mvnw -P ollama '-Dtest=*Test,*Tests,!MySqlIntegrationTests,!PostgresIntegrationTests' package
+```
+
+查看[排名与失败样例](docs/registration-evaluation.md)。生成回答和引用还需要单独检查。用户只需 H2 演示时，使用上面的 package 命令即可。
 
 启动 Docker 并安装 Docker Compose 后，可执行完整构建，包含 MySQL 和 PostgreSQL 集成测试。
 
@@ -52,6 +86,6 @@ Please register a dog named AtlasDemo for owner ID 2. The dog was born on 2020-0
 
 ## 来源与许可
 
-本仓库在 Spring PetClinic AI 的诊所管理及聊天功能上增加了草稿、人工确认和幂等登记。原项目及贡献者保留相应署名，项目沿用 Apache License 2.0。
+本仓库在 Spring PetClinic AI 的诊所管理及聊天功能上增加了草稿、人工确认和幂等登记。本轮从本地版本 `92d24a9` 继续增加规则问答、混合检索、引用核验、评测和只读 MCP。原项目及贡献者保留相应署名，项目沿用 Apache License 2.0。
 
 [上游基线](https://github.com/spring-petclinic/spring-petclinic-ai/tree/d48e749c07ada12aa6161a6223bf292cb96e63f3) · [上游使用与贡献说明](README-upstream.md) · [许可证](LICENSE.txt)

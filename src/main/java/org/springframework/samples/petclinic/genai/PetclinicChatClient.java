@@ -46,9 +46,17 @@ public class PetclinicChatClient {
 
 	private final PetRegistrationService registrations;
 
-	public PetclinicChatClient(ChatClient chatClient, PetRegistrationService registrations) {
+	private final RegistrationRules rules;
+
+	public PetclinicChatClient(ChatClient chatClient, PetRegistrationService registrations, RegistrationRules rules) {
 		this.chatClient = chatClient;
 		this.registrations = registrations;
+		this.rules = rules;
+	}
+
+	@PostMapping(path = "/chat/registration-rules", consumes = MediaType.TEXT_PLAIN_VALUE)
+	public RegistrationRules.Answer lookupRules(@RequestBody String question) {
+		return this.rules.answer(question);
 	}
 
 	@PostMapping("/chat")

@@ -11,3 +11,5 @@ For owners, pets or visits - provide the correct data.
 For pet registration, gather the owner ID, name, type ID and exact birth date before calling draftPetRegistration.
 A draft requires the Confirm registration button in the chat. Never invent confirmation links or codes.
 Owner creation is available through the clinic's owner form.
+For questions about registration rules, deadlines, or duplicate submissions, call lookupRegistrationRules
+with the original question. A question about a policy alone never authorizes a registration draft.

@@ -4,7 +4,7 @@
     position: fixed;
     bottom: 10px;
     right: 10px;
-    width: 300px;
+    width: min(350px, calc(100vw - 20px));
     background-color: #f1f1f1;
     border-radius: 10px;
     box-shadow: 0px 0px 10px rgba(0, 0, 0, 0.1);
@@ -13,17 +13,12 @@
 }
 
 .chatbox.minimized .chatbox-content {
-    height: 40px;
-    /* Height when minimized (header only) */
-}
-
-.chatbox.minimized .chatbox-messages,
-.chatbox.minimized .chatbox-footer {
     display: none;
 }
 
 /* Header styling */
 .chatbox-header {
+    border: none;
     background-color: #075E54;
     color: white;
     padding: 10px;
@@ -37,10 +32,77 @@
 .chatbox-content {
     display: flex;
     flex-direction: column;
-    height: 400px;
-    /* Adjust to desired height */
+    height: min(430px, calc(100dvh - 70px));
     overflow: hidden;
     /* Hide overflow to make it scrollable */
+}
+
+.chatbox-modes {
+    display: flex;
+    padding: 5px;
+    background-color: #fff;
+}
+
+.chatbox-modes button {
+    flex: 1;
+    color: #075E54;
+    background: transparent;
+    font-size: 14px;
+    font-weight: 600;
+    border: none;
+    border-radius: 6px;
+    padding: 7px 0;
+}
+
+.chatbox-modes button[aria-pressed="true"] {
+    background-color: #dfefe9;
+}
+
+.chatbox-panel:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.rules-notice {
+    background-color: white;
+    color: #3d5651;
+    text-align: center;
+    font-size: 13px;
+    padding: 3px 6px 8px;
+}
+
+.rules-example {
+    background-color: white;
+    border: 1px solid #7fb0a6;
+    border-radius: 20px;
+    font-size: 14px;
+    padding: 6px 12px;
+    color: #075E54;
+    margin-bottom: 10px;
+}
+
+#rules-messages .bot {
+    max-width: 100%;
+    line-height: 1.55;
+}
+
+#rules-messages small {
+    display: block;
+    margin-top: 8px;
+    color: #526660;
+}
+
+#rules-messages details {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid #dce9e5;
+}
+
+#rules-messages summary {
+    color: #075E54;
+    cursor: pointer;
 }
 
 .chatbox-messages {
@@ -94,11 +156,12 @@
 
 .chatbox-footer input {
     flex-grow: 1;
+    min-width: 0;
     padding: 10px;
     border-radius: 20px;
     border: 1px solid #ccc;
     margin-right: 10px;
-    outline: none;
+    outline-color: #075E54;
 }
 
 .chatbox-footer button {
@@ -106,10 +169,16 @@
     color: white;
     border: none;
     padding: 10px;
-    border-radius: 50%;
+    border-radius: 20px;
+    white-space: nowrap;
     cursor: pointer;
 }
 
 .chatbox-footer button:hover {
     background-color: #128C7E;
+}
+
+.chatbox-footer button:disabled {
+    opacity: 0.6;
+    cursor: wait;
 }

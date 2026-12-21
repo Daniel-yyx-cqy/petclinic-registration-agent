@@ -1,7 +1,6 @@
 <!-- JavaScript for handling chatbox interaction -->
 <!-- Author : Odedia Shopen -->
-function appendMessage(message, type) {
-    const chatMessages = document.getElementById('chatbox-messages');
+function appendMessage(message, type, chatMessages = document.getElementById('chatbox-messages')) {
     const messageElement = document.createElement('div');
     messageElement.classList.add('chat-bubble', type);
 
@@ -12,18 +11,65 @@ function appendMessage(message, type) {
 
     // Scroll to the bottom of the chatbox to show the latest message
     chatMessages.scrollTop = chatMessages.scrollHeight;
+    return messageElement;
 }
 
-function toggleChatbox() {
-    const chatbox = document.getElementById('chatbox');
-    const chatboxContent = document.getElementById('chatbox-content');
+function toggleChatbox(button) {
+    const minimized = document.getElementById('chatbox').classList.toggle('minimized');
+    button.setAttribute('aria-expanded', String(!minimized));
+}
 
-    if (chatbox.classList.contains('minimized')) {
-        chatbox.classList.remove('minimized');
-        chatboxContent.style.height = '400px'; // Set to initial height when expanded
-    } else {
-        chatbox.classList.add('minimized');
-        chatboxContent.style.height = '40px'; // Set to minimized height
+function selectChatMode(selected) {
+    for (const button of document.querySelectorAll('.chatbox-modes button')) {
+        const panel = document.getElementById(button.getAttribute('aria-controls'));
+        panel.hidden = button !== selected;
+        button.setAttribute('aria-pressed', String(!panel.hidden));
+        if (!panel.hidden) panel.querySelector('input').focus();
+    }
+}
+
+function fillRuleExample(button) {
+    const input = document.querySelector('#rules-panel input');
+    input.value = button.textContent;
+    input.focus();
+}
+
+async function askRegistrationRule(form) {
+    const input = form.elements.question;
+    const submit = form.querySelector('button');
+    const question = input.value.trim();
+    if (!question || submit.disabled) return;
+
+    const messages = document.getElementById('rules-messages');
+    submit.disabled = true;
+    input.value = '';
+    appendMessage(question, 'user', messages);
+    const reply = appendMessage('正在查询登记规则…', 'bot', messages);
+    try {
+        const response = await fetch('/chat/registration-rules', {
+            method: 'POST',
+            headers: {'Content-Type': 'text/plain;charset=UTF-8'},
+            body: question,
+        });
+        if (!response.ok) throw new Error('Rule lookup failed');
+        const {answer, mode, sources} = await response.json();
+        reply.textContent = answer;
+        const label = document.createElement('small');
+        label.textContent = mode === 'hybrid' ? '混合检索 · 关键词与向量' : '关键词检索';
+        reply.append(label);
+        for (const source of sources) {
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.textContent = `[${source.id}] ${source.title}`;
+            details.append(summary, document.createTextNode(source.text));
+            reply.append(details);
+        }
+    } catch (error) {
+        reply.textContent = '规则查询失败，请稍后重试。';
+        if (!input.value) input.value = question;
+    } finally {
+        submit.disabled = false;
+        messages.scrollTop = messages.scrollHeight;
     }
 }
 
