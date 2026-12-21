@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Opt-in evaluation with a real embedding model, no chat completions. Run explicitly with
  * -Dtest=RegistrationRetrievalEval. Never count a fallback as a hybrid result.
  */
+@EnabledIfSystemProperty(named = "test", matches = ".*RegistrationRetrievalEval.*")
 @SpringBootTest(properties = "spring.docker.compose.enabled=false")
 class RegistrationRetrievalEval {
 
