@@ -64,5 +64,6 @@ CREATE TABLE IF NOT EXISTS pet_registration_drafts (
   type_name VARCHAR(80) NOT NULL,
   birth_date DATE NOT NULL,
   expires_at_ms BIGINT NOT NULL,
-  pet_id INTEGER
-);
+  pet_id INTEGER,
+  INDEX drafts_pending (session_id, pet_id, expires_at_ms)
+) engine=InnoDB;

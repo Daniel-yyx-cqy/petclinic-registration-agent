@@ -16,12 +16,14 @@
 
 package org.springframework.samples.petclinic.genai;
 
+import java.util.List;
 import java.util.UUID;
 
 import jakarta.servlet.http.HttpSession;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -80,6 +82,13 @@ public class PetclinicChatClient {
 	@PostMapping(path = "/chat/pet-registrations/{id}/confirm", consumes = MediaType.APPLICATION_JSON_VALUE)
 	public PetRegistrationService.Confirmation confirmPetRegistration(@PathVariable UUID id, HttpSession session) {
 		return this.registrations.confirm(id, session.getId());
+	}
+
+	@GetMapping("/chat/pet-registrations/pending")
+	public ResponseEntity<List<PetRegistrationService.Preview>> pendingPetRegistrations(HttpSession session) {
+		return ResponseEntity.ok()
+			.cacheControl(CacheControl.noStore())
+			.body(this.registrations.pending(session.getId()));
 	}
 
 	@GetMapping("/chat/pet-registrations/{id}")

@@ -63,3 +63,4 @@ CREATE TABLE IF NOT EXISTS pet_registration_drafts (
   expires_at_ms BIGINT NOT NULL,
   pet_id INTEGER
 );
+CREATE INDEX IF NOT EXISTS drafts_pending ON pet_registration_drafts (session_id, pet_id, expires_at_ms);

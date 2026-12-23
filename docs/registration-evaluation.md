@@ -1,5 +1,7 @@
 # 登记规则检索评测
 
+这份记录保留原检索基线。2026 年 12 月 23 日新增的 [HTTP 选条实验](registration-upgrade.md) 单独衡量最终回答。
+
 2026-12-19 在本地 JDK 21、Spring AI 2.0.0-M1 和 Ollama 上实测。语料为 [12 条登记规则](../src/main/resources/registration-rules.tsv)，向量模型为 `qwen3-embedding:0.6b`。以下只评估进入模型上下文的候选排序，不衡量生成答案正确率。
 
 ## 条件与结果

@@ -97,12 +97,23 @@ async function sendMessage() {
 
 async function showRegistrationDraft(draftId) {
     const url = '/chat/pet-registrations/' + encodeURIComponent(draftId);
-    const response = await fetch(url);
+    const response = await fetch(url, {cache: 'no-store'});
     if (!response.ok) throw new Error('The registration draft is unavailable');
-    const draft = await response.json();
+    renderRegistrationDraft(await response.json());
+}
+
+function renderRegistrationDraft(draft) {
+    // Page recovery and a new chat response can observe the same pending draft.
+    const elementId = 'registration-' + draft.id;
+    if (document.getElementById(elementId)) return;
+    const url = '/chat/pet-registrations/' + encodeURIComponent(draft.id);
     const chatMessages = document.getElementById('chatbox-messages');
     const preview = document.createElement('div');
-    preview.classList.add('chat-bubble', 'bot');
+    preview.id = elementId;
+    preview.classList.add('chat-bubble', 'bot', 'registration-card');
+    const deadline = document.createElement('small');
+    deadline.textContent = 'Review before ' + new Date(draft.expiresAt).toLocaleTimeString();
+    preview.append(deadline, document.createElement('br'));
     preview.append(document.createTextNode(
         `Register ${draft.petName} (${draft.typeName}), born ${draft.birthDate}, to ${draft.ownerName} (#${draft.ownerId})? `
     ));
@@ -117,12 +128,16 @@ async function showRegistrationDraft(draftId) {
                 headers: {'Content-Type': 'application/json'},
                 body: '{}',
             });
-            if (confirmation.status === 409 || confirmation.status === 410 || confirmation.status === 404) {
-                button.replaceWith(document.createTextNode('Draft unavailable. Start a new registration.'));
+            if ([404, 409, 410].includes(confirmation.status)) {
+                deadline.textContent = 'Review unavailable';
+                const reason = confirmation.status === 409 ? 'Details changed or duplicate name.'
+                    : confirmation.status === 410 ? 'Draft expired.' : 'Draft unavailable in this session.';
+                button.replaceWith(document.createTextNode(reason + ' Check the record before starting again.'));
                 return;
             }
             if (!confirmation.ok) throw new Error('Confirmation failed. You can retry.');
             const result = await confirmation.json();
+            deadline.textContent = 'Registration confirmed';
             button.replaceWith(document.createTextNode(`Registered pet #${result.petId}.`));
         } catch (error) {
             appendMessage(error.message || 'Confirmation failed. You can retry.', 'bot');
@@ -141,18 +156,31 @@ function handleKeyPress(event) {
     }
 }
 
-// Store text only. Draft buttons belong to the current page.
+// Restore actionable cards only from the session-checked server response.
 function saveChatMessages() {
     const messages = document.querySelectorAll('#chatbox-messages .chat-bubble');
     const history = Array.from(messages)
-        .filter(message => !message.querySelector('button'))
+        .filter(message => !message.classList.contains('registration-card') && !message.querySelector('button'))
         .map(message => [message.textContent, message.classList.contains('user') ? 'user' : 'bot']);
     sessionStorage.setItem('petclinicChatHistoryV2', JSON.stringify(history));
 }
 
-function loadChatMessages() {
-    const history = JSON.parse(sessionStorage.getItem('petclinicChatHistoryV2') || '[]');
-    for (const [message, type] of history) {
-        appendMessage(message, type);
+async function loadChatMessages() {
+    try {
+        const history = JSON.parse(sessionStorage.getItem('petclinicChatHistoryV2') || '[]');
+        for (const [message, type] of history) {
+            appendMessage(message, type);
+        }
+    } catch {
+        // Storage can be disabled. The server can still restore pending reviews.
+    }
+    try {
+        const response = await fetch('/chat/pet-registrations/pending', {cache: 'no-store'});
+        if (!response.ok) throw new Error('Pending drafts unavailable');
+        const drafts = await response.json();
+        for (const draft of drafts.reverse()) renderRegistrationDraft(draft);
+    } catch {
+        const notice = appendMessage('Could not load pending drafts. Refresh to retry.', 'bot');
+        notice.classList.add('registration-card');
     }
 }

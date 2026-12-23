@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -42,6 +43,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class PetRegistrationService {
 
 	private static final Duration DRAFT_LIFETIME = Duration.ofMinutes(10);
+
+	private static final int PENDING_LIMIT = 10;
 
 	private static final String FIND_DRAFT = """
 			SELECT * FROM pet_registration_drafts WHERE id = ? AND session_id = ?
@@ -98,6 +101,21 @@ public class PetRegistrationService {
 		return draft.preview();
 	}
 
+	@Transactional(readOnly = true)
+	public List<Preview> pending(String sessionId) {
+		// Exact token matching must precede the limit on case-insensitive databases.
+		try (var drafts = this.jdbc.queryForStream("""
+				SELECT * FROM pet_registration_drafts
+				WHERE session_id = ? AND pet_id IS NULL AND expires_at_ms > ?
+				ORDER BY expires_at_ms DESC, id
+				""", this::readDraft, sessionId, this.clock.millis())) {
+			return drafts.filter(draft -> draft.sessionId().equals(sessionId))
+				.limit(PENDING_LIMIT)
+				.map(Draft::preview)
+				.toList();
+		}
+	}
+
 	@Transactional
 	public Confirmation confirm(UUID id, String sessionId) {
 		Draft draft = loadDraft(FIND_DRAFT + " FOR UPDATE", id, sessionId);
@@ -105,6 +123,13 @@ public class PetRegistrationService {
 			return new Confirmation(draft.petId());
 		}
 		Preview preview = draft.preview();
+		// Distinct drafts can target the same owner. Take both locks before any
+		// non-locking read, so InnoDB's first snapshot sees the previous commit.
+		if (this.jdbc.queryForList("SELECT id FROM owners WHERE id = ? FOR UPDATE", Integer.class, preview.ownerId())
+			.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Owner not found");
+		}
+		// Waiting for the owner lock may have consumed the remaining draft lifetime.
 		checkExpiry(preview);
 		Owner owner = requireOwner(preview.ownerId());
 		PetType type = requireType(preview.typeId());
@@ -128,6 +153,8 @@ public class PetRegistrationService {
 	private Draft loadDraft(String sql, UUID id, String sessionId) {
 		return this.jdbc.query(sql, this::readDraft, id.toString(), sessionId)
 			.stream()
+			// A database collation may treat distinct session tokens as equal.
+			.filter(draft -> draft.sessionId().equals(sessionId))
 			.findFirst()
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Draft not found"));
 	}
@@ -137,7 +164,7 @@ public class PetRegistrationService {
 				row.getString("owner_name"), row.getString("pet_name"), row.getInt("type_id"),
 				row.getString("type_name"), row.getObject("birth_date", LocalDate.class),
 				Instant.ofEpochMilli(row.getLong("expires_at_ms")));
-		return new Draft(preview, row.getObject("pet_id", Integer.class));
+		return new Draft(row.getString("session_id"), preview, row.getObject("pet_id", Integer.class));
 	}
 
 	private void checkExpiry(Preview preview) {
@@ -163,7 +190,7 @@ public class PetRegistrationService {
 	public record Confirmation(int petId) {
 	}
 
-	private record Draft(Preview preview, Integer petId) {
+	private record Draft(String sessionId, Preview preview, Integer petId) {
 	}
 
 }

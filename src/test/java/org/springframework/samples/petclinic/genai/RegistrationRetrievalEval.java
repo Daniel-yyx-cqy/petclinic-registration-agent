@@ -46,7 +46,7 @@ class RegistrationRetrievalEval {
 
 	@Test
 	void compareRankings() throws IOException {
-		for (String file : List.of("registration-eval.tsv", "registration-holdout.tsv")) {
+		for (String file : List.of("registration-eval.tsv", "registration-holdout.tsv", "registration-challenge.tsv")) {
 			System.out.println("DATASET " + file);
 			var questions = new ClassPathResource(file).getContentAsString(StandardCharsets.UTF_8)
 				.lines()

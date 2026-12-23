@@ -17,11 +17,14 @@
 package org.springframework.samples.petclinic.genai;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,7 +32,9 @@ import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.samples.petclinic.genai.RegistrationRetriever.Hit;
 import org.springframework.samples.petclinic.genai.RegistrationRetriever.Result;
@@ -57,9 +62,16 @@ public class RegistrationRules {
 
 	private final ChatModel model;
 
-	public RegistrationRules(RegistrationRetriever retriever, ChatModel model) {
+	private final MeterRegistry metrics;
+
+	private final boolean structuredOutput;
+
+	public RegistrationRules(RegistrationRetriever retriever, ChatModel model, MeterRegistry metrics,
+			@Value("${petclinic.rules.structured-output:true}") boolean structuredOutput) {
 		this.retriever = retriever;
 		this.model = model;
+		this.metrics = metrics;
+		this.structuredOutput = structuredOutput;
 	}
 
 	@Tool(description = "Look up pet registration rules, expiry, required fields, conflicts or confirmation policy. "
@@ -77,28 +89,61 @@ public class RegistrationRules {
 		if (question == null || question.isBlank() || question.length() > 300) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a question of 1 to 300 characters");
 		}
+		var retrieval = Timer.start(this.metrics);
 		Result result = this.retriever.search(question.strip());
+		retrieval.stop(this.metrics.timer("petclinic.rules.retrieval", "mode", result.mode(), "candidates",
+				result.hits().isEmpty() ? "empty" : "found"));
 		if (result.hits().isEmpty()) {
 			return noEvidence(result);
 		}
-		String rules = result.hits()
-			.stream()
-			.map(hit -> hit.id() + " " + hit.title() + " " + hit.text())
-			.collect(Collectors.joining("\n"));
-		// Deliberately bypass the assistant ChatClient: no write tools, memory or
-		// template interpolation.
-		Prompt prompt = new Prompt(new SystemMessage(INSTRUCTION + rules),
-				new UserMessage(question.strip() + " /no_think"));
+		// Measure the decision separately. No user input, draft or session IDs in tags.
+		var selection = Timer.start(this.metrics);
+		String outcome = "unavailable";
 		try {
-			var response = this.model.call(prompt);
+			var response = this.model.call(selectionPrompt(question.strip(), result.hits()));
+			outcome = "invalid";
 			if (response != null && response.getResult() != null && !response.hasToolCalls()) {
-				return validate(response.getResult().getOutput().getText(), result);
+				var answer = validate(response.getResult().getOutput().getText(), result);
+				if (!"evidence".equals(answer.status())) {
+					outcome = answer.status();
+				}
+				return answer;
 			}
 		}
 		catch (RuntimeException | JsonProcessingException ex) {
 			LOGGER.warn("Rule answer unavailable ({}), showing source material.", ex.getClass().getSimpleName());
 		}
+		finally {
+			selection.stop(this.metrics.timer("petclinic.rules.selection", "mode", result.mode(), "outcome", outcome));
+		}
 		return evidenceOnly(result);
+	}
+
+	private Prompt selectionPrompt(String question, List<Hit> hits) {
+		String rules = hits.stream()
+			.map(hit -> hit.id() + " " + hit.title() + " " + hit.text())
+			.collect(Collectors.joining("\n"));
+		// Deliberately bypass the assistant ChatClient: no write tools, memory or
+		// template interpolation.
+		var system = new SystemMessage(INSTRUCTION + rules);
+		var user = new UserMessage(question + " /no_think");
+		if (!(this.model.getDefaultOptions() instanceof OllamaChatOptions)) {
+			return new Prompt(system, user);
+		}
+		// Each request has its own allowlist. Never mutate the shared chat model.
+		var options = OllamaChatOptions.builder()
+			.disableThinking()
+			.internalToolExecutionEnabled(false)
+			.temperature(0.0)
+			.seed(42)
+			.numPredict(96);
+		if (this.structuredOutput) {
+			var item = Map.of("type", "string", "enum", hits.stream().map(Hit::id).sorted().toList());
+			var sources = Map.of("type", "array", "minItems", 0, "maxItems", 1, "items", item);
+			options.format(Map.of("type", "object", "additionalProperties", false, "required", List.of("sources"),
+					"properties", Map.of("sources", sources)));
+		}
+		return new Prompt(List.of(system, user), options.build());
 	}
 
 	private Answer validate(String raw, Result result) throws JsonProcessingException {
